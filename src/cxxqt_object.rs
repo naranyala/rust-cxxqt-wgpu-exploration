@@ -14,15 +14,20 @@ mod qobject {
         #[qml_element]
         #[qproperty(QString, status)]
         #[qproperty(QString, image_url)]
+        #[qproperty(QString, demo_id)]
         type WgpuBridge = super::WgpuBridgeRust;
 
-        /// Invokable from QML as `runProbe()`
+        /// Invokable from QML as `run_probe()`
         #[qinvokable]
         fn run_probe(self: Pin<&mut WgpuBridge>);
 
-        /// Invokable from QML as `renderTriangle()`
+        /// Invokable from QML as `render_demo(demoId)`
         #[qinvokable]
-        fn render_triangle(self: Pin<&mut WgpuBridge>);
+        fn render_demo(self: Pin<&mut WgpuBridge>, demo_id: &QString);
+
+        /// Invokable from QML as `render_current()`
+        #[qinvokable]
+        fn render_current(self: Pin<&mut WgpuBridge>);
     }
 }
 
@@ -32,13 +37,15 @@ use cxx_qt_lib::QString;
 pub struct WgpuBridgeRust {
     status: QString,
     image_url: QString,
+    demo_id: QString,
 }
 
 impl Default for WgpuBridgeRust {
     fn default() -> Self {
         Self {
-            status: QString::from("Ready - render a wgpu triangle on a dark scene"),
+            status: QString::from("Ready - pick a demo and render"),
             image_url: QString::from(""),
+            demo_id: QString::from(crate::demos::default_demo_id()),
         }
     }
 }
@@ -54,10 +61,21 @@ impl qobject::WgpuBridge {
         self.as_mut().set_status(QString::from(&msg));
     }
 
-    /// Renders a triangle with wgpu to a PNG and exposes it to QML as an image URL.
-    pub fn render_triangle(mut self: Pin<&mut Self>) {
-        let out_path = default_output_path();
-        match crate::triangle::render_triangle_png(&out_path, 960, 540) {
+    /// Render a specific demo by id.
+    pub fn render_demo(mut self: Pin<&mut Self>, demo_id: &QString) {
+        let demo = demo_id.to_string();
+        let demo = if demo.trim().is_empty() {
+            crate::demos::default_demo_id().to_string()
+        } else {
+            demo
+        };
+
+        self.as_mut().set_demo_id(QString::from(&demo));
+        self.as_mut()
+            .set_status(QString::from(&format!("Rendering '{demo}'...")));
+
+        let out_path = default_output_path(&demo);
+        match crate::demos::render_png(&demo, &out_path, 960, 540) {
             Ok(info) => {
                 let url = path_to_file_url(&out_path);
                 // Cache-bust so QML reloads the updated PNG.
@@ -70,17 +88,25 @@ impl qobject::WgpuBridge {
                 self.as_mut().set_status(QString::from(&info));
             }
             Err(err) => {
-                self.as_mut().set_status(QString::from(&format!("wgpu render ERROR: {err}")));
+                self.as_mut()
+                    .set_status(QString::from(&format!("wgpu render ERROR: {err}")));
             }
         }
     }
+
+    /// Render the currently selected demo.
+    pub fn render_current(mut self: Pin<&mut Self>) {
+        let current = self.as_ref().demo_id().to_string();
+        let q = QString::from(&current);
+        self.as_mut().render_demo(&q);
+    }
 }
 
-fn default_output_path() -> PathBuf {
+fn default_output_path(demo_id: &str) -> PathBuf {
     // Prefer a stable location in the project when running from source.
     let mut p = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     p.push("target");
-    p.push("wgpu-triangle.png");
+    p.push(format!("wgpu-demo-{demo_id}.png"));
     p
 }
 

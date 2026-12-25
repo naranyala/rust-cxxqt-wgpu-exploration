@@ -1,4 +1,4 @@
-pub mod triangle;
+pub mod demos;
 pub mod wgpu_probe;
 
 #[cfg(feature = "qt-ui")]

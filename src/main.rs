@@ -1,6 +1,6 @@
 #[cfg(feature = "qt-ui")]
 mod cxxqt_object;
-mod triangle;
+mod demos;
 mod wgpu_probe;
 
 #[cfg(feature = "qt-ui")]

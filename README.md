@@ -4,20 +4,28 @@ A small exploration project that wires **Rust + CXX-Qt (Qt 6 / QML) + wgpu** tog
 
 Current demo:
 
-- A Qt/QML desktop window (via `cxx-qt`)
+- A Qt/QML desktop window (via `cxx-qt`) with a **left sidebar demo picker**
 - A Rust-backed `QObject` (`WgpuBridge`) exposed to QML
-- A headless `wgpu` renderer that draws a **colored triangle on a dark scene** to a PNG, then displays it in the QML UI
+- Headless `wgpu` renderers that draw demo frames to PNG files, then display them in the QML UI (dark scene)
 - A standalone headless `wgpu` probe binary (no Qt) to verify GPU/device setup
 
-> Note: the triangle is rendered offscreen with `wgpu` and shown in QML as an image (`target/wgpu-triangle.png`). This is a practical starting point before embedding a live wgpu surface into Qt.
+> Note: demos are rendered offscreen with `wgpu` and shown in QML as an image (`target/wgpu-demo-<id>.png`). This is a practical starting point before embedding a live wgpu surface into Qt.
 
-## What it looks like (runtime flow)
+## Available wgpu demos
+
+- `triangle` - RGB triangle on dark background
+- `neon_circle` - SDF neon ring glow (fullscreen shader)
+- `gradient` - dark gradient + subtle accent glow
+- `checker` - dark checkerboard with vignette
+- `mandelbrot` - Mandelbrot fractal (dark palette)
+
+## Runtime flow
 
 ```text
-QML Button ("Render Triangle")
-    -> WgpuBridge.render_triangle()  (Rust, exposed to QML as render_triangle)
-    -> wgpu offscreen render (dark background + RGB triangle)
-    -> target/wgpu-triangle.png
+QML sidebar click
+    -> WgpuBridge.render_demo(demo_id)  (Rust, via CXX-Qt)
+    -> wgpu offscreen render (dark background scene)
+    -> target/wgpu-demo-<demo_id>.png
     -> QML Image reloads file URL (bridge.image_url)
 ```
 
@@ -28,7 +36,7 @@ QML Button ("Render Triangle")
 ├── build.rs                  # CXX-Qt build: Qt modules + QML module registration
 ├── Cargo.toml
 ├── qml/
-│   └── main.qml              # Dark UI, render/probe buttons, image display
+│   └── main.qml              # Left sidebar + dark render view + status
 ├── scripts/
 │   ├── build.sh              # Build (Qt UI by default, or --no-qt probe only)
 │   ├── check-requirements.sh # Host dependency check
@@ -41,7 +49,7 @@ QML Button ("Render Triangle")
     ├── main.rs               # Qt app bootstrap (QGuiApplication + QQmlApplicationEngine)
     ├── lib.rs
     ├── cxxqt_object.rs       # #[cxx_qt::bridge] QObject exposed to QML
-    ├── triangle.rs           # wgpu offscreen triangle renderer -> PNG
+    ├── demos.rs              # wgpu demo registry + offscreen renderers -> PNG
     ├── wgpu_probe.rs         # headless adapter/device probe
     └── bin/
         └── wgpu_probe.rs     # CLI probe binary
@@ -56,7 +64,7 @@ QML Button ("Render Triangle")
 - Qt 6 dev packages (QML/Quick) and `qmake6` discoverable
 - A working `wgpu` backend (Vulkan/Metal/DX12/OpenGL depending on platform)
 
-### Linux packages (examples)
+### Linux package helpers
 
 Ubuntu/Debian (dry-run by default; add `--apply` to install):
 
@@ -85,19 +93,12 @@ sudo dnf install -y \
 
 ## Quick checks
 
-Check host dependencies:
-
 ```bash
 ./scripts/check-requirements.sh
-```
-
-More detailed hints:
-
-```bash
 ./scripts/doctor.sh
 ```
 
-If Qt is installed in a nonstandard location, source the env helper (it also sets `QT_QPA_PLATFORM` safely for Wayland/X11 sessions):
+If Qt is installed in a nonstandard location, source the env helper:
 
 ```bash
 source ./scripts/env.sh
@@ -142,9 +143,9 @@ Run the Qt/QML app:
 ./scripts/run.sh
 ```
 
-The app auto-renders a triangle on startup. You can also click:
+The app auto-renders the default demo on startup. Use the left sidebar to pick a demo, or:
 
-- **Render Triangle**: renders a fresh frame with `wgpu` and reloads it
+- **Render Selected**: renders the selected demo with `wgpu` and reloads it
 - **Probe GPU**: prints adapter/backend info in the status line
 
 Run the headless probe (no Qt window):
@@ -189,81 +190,56 @@ mod qobject {
         #[qml_element]
         #[qproperty(QString, status)]
         #[qproperty(QString, image_url)]
+        #[qproperty(QString, demo_id)]
         type WgpuBridge = super::WgpuBridgeRust;
 
         #[qinvokable]
         fn run_probe(self: Pin<&mut WgpuBridge>);
 
         #[qinvokable]
-        fn render_triangle(self: Pin<&mut WgpuBridge>);
+        fn render_demo(self: Pin<&mut WgpuBridge>, demo_id: &QString);
+
+        #[qinvokable]
+        fn render_current(self: Pin<&mut WgpuBridge>);
     }
 }
 ```
 
-QML imports the generated module and calls into Rust:
+QML imports the generated module and calls into Rust (note CXX-Qt exposes snake_case names as-is):
 
 ```qml
 import com.example.wgpu 1.0
 
-WgpuBridge {
-    id: bridge
-}
+WgpuBridge { id: bridge }
 
 Button {
-    text: "Render Triangle"
-    onClicked: bridge.render_triangle()
+    text: "Render Selected"
+    onClicked: bridge.render_demo("triangle")
 }
 ```
 
-## wgpu triangle demo (current implementation)
+## Adding a new wgpu demo
 
-The demo renders offscreen to an `Rgba8UnormSrgb` texture, copies pixels to a readback buffer, and saves a PNG.
+1. Add a new shader constant in `src/demos.rs`
+2. Add a `DemoDef { id, label }` entry in `DEMOS`
+3. Map the id in `shader_for()`
+4. Add a matching `ListElement` in `qml/main.qml` (or later switch to a model driven from Rust)
 
-Key pieces (simplified):
-
-```wgsl
-@vertex
-fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
-    var positions = array<vec2<f32>, 3>(
-        vec2<f32>( 0.0,  0.72),
-        vec2<f32>(-0.62, -0.58),
-        vec2<f32>( 0.62, -0.58)
-    );
-    // ...
-}
-```
+Minimal pattern:
 
 ```rust
-let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-        ops: wgpu::Operations {
-            load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.02, g: 0.02, b: 0.04, a: 1.0 }),
-            store: wgpu::StoreOp::Store,
-        },
-        ..
-    })],
-    ..
-});
-pass.set_pipeline(&pipeline);
-pass.draw(0..3, 0..1);
-```
+pub const DEMOS: &[DemoDef] = &[
+    DemoDef { id: "triangle", label: "RGB Triangle" },
+    DemoDef { id: "my_demo",  label: "My Demo" },
+];
 
-Output file (used by QML):
-
-```bash
-ls -lh target/wgpu-triangle.png
-```
-
-## Scripts overview
-
-```bash
-./scripts/check-requirements.sh   # dependency check
-./scripts/doctor.sh               # check + hints
-./scripts/install-deps-ubuntu.sh  # Ubuntu/Debian helper (dry-run unless --apply)
-./scripts/install-deps-fedora.sh  # Fedora/RHEL/Alma helper (dry-run unless --apply)
-./scripts/build.sh                # build Qt UI (default) or --no-qt
-./scripts/run.sh                  # run Qt UI (default) or --probe
-source ./scripts/env.sh           # export Qt env vars for the current shell
+fn shader_for(demo: &str) -> Option<&'static str> {
+    match demo {
+        "triangle" => Some(TRIANGLE_WGSL),
+        "my_demo" => Some(MY_DEMO_WGSL),
+        _ => None,
+    }
+}
 ```
 
 ## Troubleshooting
@@ -271,6 +247,10 @@ source ./scripts/env.sh           # export Qt env vars for the current shell
 - **`Could not find Qt installation: QtMissing`**
   - Install Qt 6 dev packages and ensure `qmake6` is on `PATH`.
   - Or run: `source ./scripts/env.sh` after installing Qt.
+
+- **QML `TypeError: Property 'render_demo' ... is not a function`**
+  - Rebuild after Rust bridge changes (`cargo build` / `bash scripts/run.sh`).
+  - CXX-Qt exposes Rust names directly in this setup (use `render_demo`, `render_current`, `image_url`, `demo_id`).
 
 - **Build fails with missing generated `cxx-qt-lib` `.cpp` files**
   - This can happen after an interrupted/contended build. Clean the affected build artifacts and retry:
@@ -283,27 +263,27 @@ cargo build -j 2
 
 - **`Blocking waiting for file lock on build directory`**
   - Another `cargo` process is using the same `target/`.
-  - Check and stop the stuck one (or wait):
 
 ```bash
 pgrep -af 'cargo|rustc'
-# then stop the specific PID(s) if needed
+# stop the specific PID(s) if needed
 ```
 
 - **No suitable GPU adapter found (wgpu)**
   - Verify Vulkan/driver installation (Linux: `vulkaninfo`, `glxinfo`).
 
-- **Window shows but no triangle image**
+- **Window shows but no image**
   - Check the status label in the app (it shows render errors/path).
   - Confirm the output file exists:
 
 ```bash
-ls -l target/wgpu-triangle.png
+ls -l target/wgpu-demo-*.png
 ```
 
 ## Next steps (good follow-ups)
 
 - Replace PNG handoff with a real-time wgpu surface embedded in Qt/QML
 - Move rendering to a dedicated thread and publish frames safely to UI
-- Add resize/animation/time uniforms for a live triangle demo
+- Add animation/time uniforms (spinning triangle, animated SDF, etc.)
+- Expose demo list from Rust to QML (single source of truth)
 - Add CI checks for `--no-qt` probe build and formatting
