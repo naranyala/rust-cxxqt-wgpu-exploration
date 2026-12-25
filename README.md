@@ -15,10 +15,10 @@ Current demo:
 
 ```text
 QML Button ("Render Triangle")
-    -> WgpuBridge.renderTriangle()  (Rust, via CXX-Qt)
+    -> WgpuBridge.render_triangle()  (Rust, exposed to QML as render_triangle)
     -> wgpu offscreen render (dark background + RGB triangle)
     -> target/wgpu-triangle.png
-    -> QML Image reloads file URL
+    -> QML Image reloads file URL (bridge.image_url)
 ```
 
 ## Project layout
@@ -211,7 +211,7 @@ WgpuBridge {
 
 Button {
     text: "Render Triangle"
-    onClicked: bridge.renderTriangle()
+    onClicked: bridge.render_triangle()
 }
 ```
 

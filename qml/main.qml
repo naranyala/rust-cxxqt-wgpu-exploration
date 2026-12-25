@@ -57,7 +57,7 @@ Window {
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
                 cache: false
-                source: bridge.imageUrl
+                source: bridge.image_url
                 visible: status === Image.Ready
             }
 
@@ -66,7 +66,7 @@ Window {
                 visible: renderImage.status !== Image.Ready
                 color: "#7f8694"
                 font.pixelSize: 14
-                text: bridge.imageUrl === "" ? "No frame yet - click 'Render Triangle'" : "Loading rendered frame..."
+                text: bridge.image_url === "" ? "No frame yet - click 'Render Triangle'" : "Loading rendered frame..."
             }
         }
 
@@ -76,12 +76,12 @@ Window {
 
             Button {
                 text: "Render Triangle"
-                onClicked: bridge.renderTriangle()
+                onClicked: bridge.render_triangle()
             }
 
             Button {
                 text: "Probe GPU"
-                onClicked: bridge.runProbe()
+                onClicked: bridge.run_probe()
             }
         }
 
@@ -97,6 +97,6 @@ Window {
     }
 
     Component.onCompleted: {
-        bridge.renderTriangle()
+        bridge.render_triangle()
     }
 }
