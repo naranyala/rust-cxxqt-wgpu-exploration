@@ -27,6 +27,7 @@ env_logger = "0.11"
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 [build-dependencies]
+# link_qt_object_files is required for statically linking Qt 6 on Windows/MSVC.
 cxx-qt-build = { version = "0.7", features = ["link_qt_object_files"], optional = true }
 
 [[bin]]
