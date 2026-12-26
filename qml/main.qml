@@ -19,6 +19,14 @@ Window {
         id: bridge
     }
 
+    // Poll for background render completion (keeps UI thread responsive).
+    Timer {
+        interval: 16
+        running: bridge.busy
+        repeat: true
+        onTriggered: bridge.poll_render()
+    }
+
     // Keep UI list in sync with src/demos.rs (simple static list for now).
     ListModel {
         id: demosModel
@@ -27,6 +35,13 @@ Window {
         ListElement { demoId: "gradient";    label: "Dark Gradient Quad" }
         ListElement { demoId: "checker";     label: "Checkerboard" }
         ListElement { demoId: "mandelbrot";  label: "Mandelbrot" }
+        ListElement { demoId: "julia";       label: "Julia Fractal" }
+        ListElement { demoId: "plasma";      label: "Plasma Glow" }
+        ListElement { demoId: "metaballs";   label: "Metaballs" }
+        ListElement { demoId: "voronoi";     label: "Voronoi Cells" }
+        ListElement { demoId: "starfield";   label: "Starfield" }
+        ListElement { demoId: "ripples";     label: "Neon Ripples" }
+        ListElement { demoId: "hex_grid";    label: "Hex Grid" }
     }
 
     RowLayout {
@@ -79,6 +94,17 @@ Window {
                         spacing: 4
                         currentIndex: 0
                         clip: true
+                        focus: true
+                        activeFocusOnTab: true
+                        keyNavigationEnabled: true
+
+                        function requestCurrentRender() {
+                            const item = demosModel.get(currentIndex)
+                            if (item)
+                                bridge.render_demo(item.demoId)
+                        }
+
+                        onCurrentIndexChanged: requestCurrentRender()
 
                         delegate: Rectangle {
                             required property int index
@@ -107,8 +133,13 @@ Window {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 onClicked: {
-                                    demoList.currentIndex = index
-                                    bridge.render_demo(demoId)
+                                    if (demoList.currentIndex === index) {
+                                        // Re-clicking current item: force re-render.
+                                        demoList.requestCurrentRender()
+                                    } else {
+                                        demoList.currentIndex = index
+                                        // onCurrentIndexChanged triggers render.
+                                    }
                                 }
                             }
                         }
@@ -117,17 +148,8 @@ Window {
 
                 Button {
                     Layout.fillWidth: true
-                    text: "Render Selected"
-                    onClicked: {
-                        const item = demosModel.get(demoList.currentIndex)
-                        if (item)
-                            bridge.render_demo(item.demoId)
-                    }
-                }
-
-                Button {
-                    Layout.fillWidth: true
                     text: "Probe GPU"
+                    enabled: !bridge.busy
                     onClicked: bridge.run_probe()
                 }
             }
@@ -141,21 +163,41 @@ Window {
 
             RowLayout {
                 Layout.fillWidth: true
+                Layout.preferredHeight: 28
+                spacing: 8
+
                 Text {
                     text: "Dark Scene Render"
                     color: "#f2f2f2"
                     font.pixelSize: 22
                     font.bold: true
+                    Layout.alignment: Qt.AlignVCenter
                 }
                 Item { Layout.fillWidth: true }
                 Text {
                     text: bridge.demo_id !== "" ? ("Demo: " + bridge.demo_id) : ""
                     color: "#9aa2af"
                     font.pixelSize: 12
+                    elide: Text.ElideRight
+                    Layout.maximumWidth: 220
+                    horizontalAlignment: Text.AlignRight
+                    Layout.alignment: Qt.AlignVCenter
+                }
+                // Reserve fixed space so busy/idle toggle doesn't shift layout.
+                Item {
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
+                    Layout.alignment: Qt.AlignVCenter
+                    BusyIndicator {
+                        anchors.fill: parent
+                        running: bridge.busy
+                        visible: bridge.busy
+                    }
                 }
             }
 
             Rectangle {
+                id: renderArea
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 color: "#0a0a10"          // dark scene backdrop
@@ -164,23 +206,43 @@ Window {
                 radius: 8
                 clip: true
 
+                // Double-buffer: load new frame offscreen, swap only when ready.
+                // This prevents flicker/blanking and layout jitter during demo switches.
+                property url stableSource: ""
+
+                Image {
+                    id: loaderImage
+                    anchors.fill: parent
+                    anchors.margins: 2
+                    visible: false
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: false
+                    smooth: true
+                    source: bridge.image_url
+                    onStatusChanged: {
+                        if (status === Image.Ready)
+                            renderArea.stableSource = source
+                    }
+                }
+
                 Image {
                     id: renderImage
                     anchors.fill: parent
                     anchors.margins: 2
                     fillMode: Image.PreserveAspectFit
-                    asynchronous: true
+                    asynchronous: false
                     cache: false
-                    source: bridge.image_url
-                    visible: status === Image.Ready
+                    smooth: true
+                    source: renderArea.stableSource
                 }
 
                 Text {
                     anchors.centerIn: parent
-                    visible: renderImage.status !== Image.Ready
+                    visible: renderArea.stableSource == ""
                     color: "#7f8694"
                     font.pixelSize: 14
-                    text: bridge.image_url === "" ? "No frame yet - pick a demo from the left" : "Loading rendered frame..."
+                    text: bridge.busy ? "Rendering..." : "No frame yet - pick a demo from the left"
                 }
             }
 
@@ -191,16 +253,15 @@ Window {
                 font.pixelSize: 12
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
+                Layout.preferredHeight: 36
+                elide: Text.ElideRight
+                maximumLineCount: 2
             }
         }
     }
 
     Component.onCompleted: {
-        // Render initial demo (matches Rust default)
-        const item = demosModel.get(demoList.currentIndex)
-        if (item)
-            bridge.render_demo(item.demoId)
-        else
-            bridge.render_current()
+        // Render initial selection.
+        demoList.requestCurrentRender()
     }
 }

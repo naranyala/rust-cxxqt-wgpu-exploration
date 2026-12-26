@@ -18,6 +18,13 @@ Current demo:
 - `gradient` - dark gradient + subtle accent glow
 - `checker` - dark checkerboard with vignette
 - `mandelbrot` - Mandelbrot fractal (dark palette)
+- `julia` - Julia set fractal (animated-looking color bands)
+- `plasma` - cosine-palette plasma glow
+- `metaballs` - soft SDF metaballs with neon blend
+- `voronoi` - colored Voronoi cells with edge highlights
+- `starfield` - layered procedural starfield with nebula tint
+- `ripples` - interfering neon ripples
+- `hex_grid` - glowing procedural hex grid
 
 ## Runtime flow
 
